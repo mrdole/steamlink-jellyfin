@@ -133,6 +133,26 @@ Steam Link in a drawer; they will not edit JSON over SSH.
 - **B** (not picked): the page creates and fills a private `Channel N name` playlist on the Link's Jellyfin account.
   Shared by every Link on that account, but episodes are frozen at the time they are added and it writes on the server.
 
+### Start from the top (per channel, added 2026-11-22)
+
+Owner, 2026-11-22: "wondering if we could make just play shows and not follow the strict time". A channel's
+`start` is `clock` (the channels design: what is on is decided by the wall clock) or `top`:
+
+- **Its own clock.** A `top` channel plays the same rotation, bumpers and breaks as a `clock` channel, read at the
+  channel's own time `v = wall - shift`. While the channel plays, `shift` is fixed, so cuts, fetch-ahead, rejoins and
+  the guide work unchanged; while nobody watches it, its time stands still.
+- **Tune in**: plays from the channel's resume point (first tune: the top of the episode on air by the wall clock).
+- **Leave** (Back, Home, a flip, the sleep timer, another film): the resume point becomes, from where you were:
+  less than 2 min into the episode = the top of it again; past 90 % of it or in the bumpers after it = the top of
+  the next item; otherwise where you left it, 5 s back.
+- **Stored** in `resume.json` beside config.json (number -> point), written on leave only (a few hundred bytes).
+  Lost or unreadable = every `top` channel starts at the top of what is on now.
+- **Guide and home**: a `top` channel's programmes start at its resume point and are shown from now on (while it
+  plays: as it plays). Other boxes do not share the point (accepted: per box, like a DVR).
+- **Settings**: `channel_start` (`clock`, box-wide default, Live TV scope) and per channel `start` (web editor:
+  "Follow the clock" / "Start from the top"; for server `Channel N` collections the page writes
+  `channel_starts: {"14": "top"}` in config.json until the channel lives in channels.json).
+
 ### Safety for a page on the LAN
 
 - **Off by default** (`web_setup: false`, owner agreed), and once on it stays on until turned off: the port opens for the page only after the owner turns it on with the
@@ -165,6 +185,7 @@ Steam Link in a drawer; they will not edit JSON over SSH.
 
 ## Stages (each its own plan)
 
+0. **Start from the top** (above): engine + config keys, before stage 1 (owner can use it from the config at once).
 1. **Settings core + TV pages**: `settings.rs` schema with scopes, `GET/POST /settings` on 8097, atomic config
    writes, live apply (`static N` player line), `remember_volume`, "Rebuild today's lineup now", the Steam Link
    settings page (home) and the Live TV settings page (guide). Docs: CONFIG.md says which keys the TV page owns.
