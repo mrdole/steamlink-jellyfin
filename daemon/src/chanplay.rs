@@ -216,10 +216,16 @@ fn rejoin_step(prev: Option<(f64, u32)>, key: f64, played: f64) -> (Option<f64>,
 }
 
 /// The channel's entries from `t`, its filler from the stick's clips or the server's pools.
-fn chan_entries(clips: &[(chan::PoolKind, Option<u32>, Clip)], l: &Lineup, ch: &ChannelDef, t: i64, n: usize) -> Vec<Entry> {
+/// `t` is the channel's own time; `shift` (wall - channel time, topmode.rs) keeps the cards' clock times true.
+fn chan_entries(clips: &[(chan::PoolKind, Option<u32>, Clip)], l: &Lineup, ch: &ChannelDef, t: i64, n: usize, shift: f64) -> Vec<Entry> {
     let (com, bum) = pick_pools(clips, &l.snap.pools, ch.number);
     let bs = l.rules.break_secs;
-    entries(ch, &l.rules, &|s| slot_filler(ch.number, s, &com, &bum, bs), t, n, l.utc_off)
+    entries(ch, &l.rules, &|s| slot_filler(ch.number, s, &com, &bum, bs), t, n, l.utc_off + shift.round() as i64)
+}
+
+/// Wall - channel time for channel `ch` now (0 unless it starts from the top).
+fn chan_shift(l: &Lineup, ch: &ChannelDef) -> f64 {
+    crate::topmode::shift(ch.number, ch, &l.rules, now_f())
 }
 
 fn server_id(n: &Next) -> Option<&str> {
@@ -491,8 +497,9 @@ impl Player {
             None => return Vec::new(), // a film or episode plays: leave it the bandwidth
         };
         let Some((l, i)) = self.lineup_channel(number) else { return Vec::new() };
-        let now = now_f();
-        let es = chan_entries(&self.ch.clips, &l, &l.snap.channels[i], now as i64, 8);
+        let sh = chan_shift(&l, &l.snap.channels[i]);
+        let now = now_f() - sh;
+        let es = chan_entries(&self.ch.clips, &l, &l.snap.channels[i], now as i64, 8, sh);
         if playing {
             self.chan_lookup(&es); // well before feed() needs them
         }
@@ -555,6 +562,10 @@ impl Player {
         self.ch.last = Some(number);
         self.ch.last_end = None;
         self.ch.rejoins = None;
+        let sh = crate::topmode::tune(number, &l.snap.channels[i], &l.rules, now_f());
+        if crate::topmode::is_top(number) {
+            log(&format!("channel {number}: from the top, {:.0} s behind the clock", sh));
+        }
         let name = format!("{number} {}", l.snap.channels[i].name);
         self.shared.channel(&channel_id(number));
         self.shared.playing(true, false, &name);
@@ -577,8 +588,9 @@ impl Player {
         let name = format!("{number} {}", ch.name);
         self.ch.run += 1;
         let run = self.ch.run;
-        let now = now_f();
-        let es = chan_entries(&self.ch.clips, &l, ch, now as i64, 10);
+        let sh = chan_shift(&l, ch);
+        let now = now_f() - sh;
+        let es = chan_entries(&self.ch.clips, &l, ch, now as i64, 10, sh);
         let mut feed = Feed::new(run);
         let plan = feed.plan_first(&es, now + delay, skip_until, &|n| server_id(n).is_some_and(|id| self.chan_cached(id).is_some()));
         self.chan_lookup(&es);
@@ -662,6 +674,9 @@ impl Player {
         }
         self.ch.want_at = Instant::now() - WANT_EVERY; // its fetch jobs cancelled on the next tick
         self.ch.last_end = Some(now_f());
+        if let Some((l, i)) = self.lineup_channel(cp.number) {
+            crate::topmode::leave(cp.number, &l.snap.channels[i], &l.rules, now_f());
+        }
         log(&format!("channel {}: stopped", cp.name));
     }
 
@@ -705,7 +720,8 @@ impl Player {
 
     /// Called from tick() while a channel plays: player lines, item 1's `url`, exits, rejoins, feeding.
     pub fn chan_tick(&mut self) {
-        let now = now_f();
+        let sh = self.ch.play.as_ref().and_then(|cp| self.lineup_channel(cp.number)).map(|(l, i)| chan_shift(&l, &l.snap.channels[i])).unwrap_or(0.0);
+        let now = now_f() - sh;
         let mut ended_sessions = Vec::new();
         let mut banner = false;
         let mut rejoin: Option<f64> = None;
@@ -812,14 +828,14 @@ impl Player {
             self.shared.ended("");
             return self.stop(true);
         };
-        let es = chan_entries(&self.ch.clips, &l, &l.snap.channels[i], from, 6);
+        let es = chan_entries(&self.ch.clips, &l, &l.snap.channels[i], from, 6, sh);
         self.chan_lookup(&es);
         // a lookup still out for one of the next items: wait for it rather than drop that item
         if es.iter().take(3).filter_map(|e| server_id(&e.next)).any(|id| self.ch.pending(id)) {
             return;
         }
         let Some(mut cp) = self.ch.play.take() else { return };
-        let lines = cp.feed.feed(&es, now, l.utc_off, &mut |n| self.chan_resolve(n));
+        let lines = cp.feed.feed(&es, now, l.utc_off + sh.round() as i64, &mut |n| self.chan_resolve(n));
         self.ch.play = Some(cp);
         for line in lines {
             log(&format!("channel: {}", line.split(" http").next().unwrap_or(&line)));

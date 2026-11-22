@@ -201,7 +201,7 @@ fn route(cfg: &Cfg, api: &Api, tx: &Sender<Cmd>, sh: &Shared, path: &str, q: &st
             "nextup": list(api, &format!("/Shows/NextUp?UserId={uid}&Limit=12&{FIELDS}")),
             "channels": match &lineup {
                 Some(l) => {
-                    let mut v = crate::engine::home_channels(&l.snap, &l.rules, now);
+                    let mut v = crate::engine::home_channels(&l.snap, &l.rules, now, &|ch| crate::topmode::shift(ch.number, ch, &l.rules, now as f64) as i64);
                     if cfg.show_server_live_tv {
                         if let (Some(a), Some(b)) = (v.as_array_mut(), live_tv().as_array()) {
                             a.extend(b.iter().cloned());
@@ -221,7 +221,7 @@ fn route(cfg: &Cfg, api: &Api, tx: &Sender<Cmd>, sh: &Shared, path: &str, q: &st
                     Err(()) => (502, "text/plain", b"jellyfin not answering".to_vec()),
                 };
             };
-            let mut g = crate::engine::guide_json(&l.snap, &l.rules, now, now + hours * 3600, now);
+            let mut g = crate::engine::guide_json(&l.snap, &l.rules, now, now + hours * 3600, now, &|ch| crate::topmode::shift(ch.number, ch, &l.rules, now as f64) as i64);
             if cfg.show_server_live_tv {
                 if let (Ok(sg), Some(a)) = (server_guide(api, uid, now, hours), g["channels"].as_array_mut()) {
                     a.extend(sg["channels"].as_array().cloned().unwrap_or_default());

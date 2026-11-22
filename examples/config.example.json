@@ -19,6 +19,8 @@
   "show_server_live_tv": false,
   "schedule_day_start": "06:00",
   "pad": null,
+  "channel_start": "clock",
+  "channel_starts": {},
   "breaks": "between",
   "break_minutes": 2,
   "cache_gb": null,

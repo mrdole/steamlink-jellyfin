@@ -40,6 +40,7 @@ mod local;
 mod chan;
 mod chanplay;
 mod sched;
+mod topmode;
 
 /// Release version: daemon/Cargo.toml = VERSION at the repo root (scripts/bump-version).
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -135,6 +136,11 @@ struct Cfg {
     /// TEST ONLY: seconds added to "now" for the box channels' schedule and guide (0 = off); lets a test bring the
     /// next item boundary close without waiting for it. Clamped to +-1 day
     test_clock_offset_s: i64,
+    /// "clock" (what is on follows the wall clock) or "top" (each channel starts from the top and keeps its place,
+    /// topmode.rs): the box-wide default
+    channel_start: String,
+    /// per channel number: {"14": "top"} overrides `channel_start`
+    channel_starts: Value,
 }
 
 fn cfg_day_start(v: &Value) -> i64 {
@@ -202,6 +208,8 @@ impl Cfg {
             break_minutes: v["break_minutes"].as_i64().map(|n| n.clamp(0, 10) as u32).unwrap_or(2),
             cache_gb: v["cache_gb"].as_u64().filter(|&n| n > 0).map(|n| n.min(u32::MAX as u64) as u32),
             fetch_rate: v["fetch_rate"].as_f64().filter(|x| x.is_finite()).map(|x| x.clamp(1.0, 8.0)).unwrap_or(2.0),
+            channel_start: match v["channel_start"].as_str() { Some("top") => "top".into(), _ => "clock".into() },
+            channel_starts: v["channel_starts"].clone(),
             test_clock_offset_s: v["test_clock_offset_s"].as_i64().map(|n| n.clamp(-86_400, 86_400)).unwrap_or(0),
         };
         if c.server.is_empty() || c.user_id.is_empty() || c.token.is_empty() {
@@ -1886,6 +1894,7 @@ fn main() {
         chanplay::set_clock_offset(cfg.test_clock_offset_s);
         log(&format!("channels: TEST clock offset {} s (test_clock_offset_s): schedule and guide are shifted", cfg.test_clock_offset_s));
     }
+    topmode::init(&cfg.channel_start, &cfg.channel_starts, std::path::Path::new(&path).parent().map(|d| d.to_path_buf()));
     sh("killall sljf-play 2>/dev/null");
     release_screen(); // left over from a crash
     prune_cache();
