@@ -7,6 +7,8 @@ moves those lines into the new version's section.
 
 ## [Unreleased]
 
+- Channels: fetch-ahead keeps one server play session per item and ends it when the item leaves the list, so the server no longer keeps a full transcoded copy of every fetched episode.
+
 - Channels can start from the top (`channel_start: "top"`, or per channel `channel_starts`): tuning in starts the episode, the channel keeps its place while you are away, and an episode the server cannot play is skipped at once.
 
 ### Added

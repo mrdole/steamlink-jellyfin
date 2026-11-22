@@ -488,6 +488,19 @@ impl Player {
     /// Fetch-ahead list (and lookups ahead): the next items of the channel playing (or, idle, the next item of the
     /// last one watched).
     fn chan_jobs(&mut self) -> Vec<Job> {
+        let jobs = self.chan_jobs_wanted();
+        // a job that left the list (fetched, not wanted any more, or nothing fetched now): end its encode on the
+        // server, which otherwise keeps the whole transcoded file in its transcodes folder
+        for (name, j) in &self.ch.last_jobs {
+            if !jobs.iter().any(|k| &k.name == name) {
+                self.end_encode_bg(j.session.clone());
+            }
+        }
+        self.ch.last_jobs = jobs.iter().map(|j| (j.name.clone(), j.clone())).collect();
+        jobs
+    }
+
+    fn chan_jobs_wanted(&mut self) -> Vec<Job> {
         let (number, playing) = match &self.ch.play {
             Some(cp) => (cp.number, true),
             None if self.now.is_none() => match self.ch.last {
@@ -524,11 +537,17 @@ impl Player {
                 }
                 continue; // asked; next round
             };
+            // the same job keeps its URL and play session from round to round (a fresh session each round
+            // would leave the server one encode per round that nobody ends)
+            if let Some(j) = self.ch.last_jobs.get(&job_name(&id)) {
+                jobs.push(j.clone());
+                continue;
+            }
             let tr = Tracks { audio: info.audio, ..Default::default() };
-            let url = self.stream_url(&id, info.copy, &tr, &session_id(), 0, None);
-            jobs.push(Job { name: job_name(&id), url, byte_rate_cap: rate_cap(info.bitrate, self.cfg.fetch_rate) });
+            let session = session_id();
+            let url = self.stream_url(&id, info.copy, &tr, &session, 0, None);
+            jobs.push(Job { name: job_name(&id), url, byte_rate_cap: rate_cap(info.bitrate, self.cfg.fetch_rate), session });
         }
-        self.ch.last_jobs = jobs.iter().map(|j| (j.name.clone(), j.clone())).collect();
         jobs
     }
 
