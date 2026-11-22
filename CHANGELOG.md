@@ -7,6 +7,8 @@ moves those lines into the new version's section.
 
 ## [Unreleased]
 
+- Channels can start from the top (`channel_start: "top"`, or per channel `channel_starts`): tuning in starts the episode, the channel keeps its place while you are away, and an episode the server cannot play is skipped at once.
+
 ### Added
 - TV channels built on the box (release 1a): Jellyfin collections, or the user's own playlists, named
   `Channel <N> <name>` become channels in the TV guide and on the home screen. Shows rotate marathon-style, episodes

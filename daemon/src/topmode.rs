@@ -93,6 +93,18 @@ fn is_top_in(s: &State, number: u32) -> bool {
     *s.modes.get(&number).unwrap_or(&s.top_default)
 }
 
+/// A `top` channel skips ahead (an item that cannot be opened): its time becomes `v` now, so the next item starts at
+/// once instead of after static for the rest of the skipped one. False for a `clock` channel (it waits, as on TV).
+pub fn jump_to(number: u32, v: f64, wall: f64) -> bool {
+    with(|s| match s.playing {
+        Some((n, sh)) if n == number && v > wall - sh => {
+            s.playing = Some((n, wall - v));
+            true
+        }
+        _ => false,
+    })
+}
+
 /// The channel stopped playing: keep where it should resume and write resume.json.
 pub fn leave(number: u32, ch: &ChannelDef, r: &Rules, wall: f64) {
     let saved = with(|s| {

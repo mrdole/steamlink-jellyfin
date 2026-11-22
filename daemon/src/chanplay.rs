@@ -858,8 +858,9 @@ impl Player {
             self.shared.ended("");
             return self.stop(true);
         };
+        let jumped = skip_until > 0.0 && crate::topmode::jump_to(cp.number, skip_until, now_f() + delay);
         log(&format!("channel {}: player exited (code {code}), starting it again{}", cp.name,
-            if skip_until > 0.0 { " after the item that cannot be opened" } else { "" }));
+            if jumped { " with the next item (from the top)" } else if skip_until > 0.0 { " after the item that cannot be opened" } else { "" }));
         self.chan_restart(skip_until, delay, exits, fail_key);
     }
 }
