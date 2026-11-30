@@ -44,6 +44,8 @@ to an existing channel follow the same rule. A restart of sljfd alone keeps toda
 | `show_server_live_tv` | `false` | Also list the server's own Live TV channels |
 | `schedule_day_start` | `"06:00"` | Local time the schedule day starts (`HH:MM`); anything else falls back to 06:00 and is logged |
 | `pad` | auto | `true`/`false` forces padding of each slot to the half hour on/off; absent = pad when the channel has Bumpers/Commercials |
+| `channel_start` | `"clock"` | `"clock"`: what is on follows the wall clock (tune in mid-episode). `"top"`: tuning in starts the episode from the top, and the channel keeps its place while you are away (less than 2 min in = start over, past 90 % = next item, else where you left it, 5 s back). Places are kept in `resume.json` beside this file |
+| `channel_starts` | `{}` | Per channel number, overrides `channel_start`: `{"14": "top", "16": "clock"}` |
 | `breaks` | `"between"` | `"between"`: a commercial break (up to `break_minutes`) after each programme; `"off"`: no commercials (a padded slot is filled with bumpers only, or the "Up next" card). Anything else = `"between"` |
 | `break_minutes` | `2` | Length of a break in minutes, 0-10 |
 | `cache_gb` | auto | Disk the Link may use to cache upcoming programmes, in GB; absent or `0` = chosen from free space |

@@ -30,6 +30,8 @@ pub struct Job {
     pub name: String,
     pub url: String,
     pub byte_rate_cap: u64,
+    /// the server play session of `url` (its encode is ended when the job leaves the list)
+    pub session: String,
 }
 
 /// Bytes/s to fetch at: `fetch_rate` x the stream's own rate; unknown bitrate (0) or a nonsense rate -> 2 MB/s.

@@ -223,14 +223,16 @@ pub fn upcoming(ch: &ChannelDef, r: &Rules, fill: &dyn Fn(&Slot) -> Vec<Next>, t
     out
 }
 
-/// Same shape as guide::guide_json: one programme per slot (its filler folded in).
-pub fn guide_json(snap: &Snapshot, r: &Rules, from: i64, until: i64, now: i64) -> Value {
+/// Same shape as guide::guide_json: one programme per slot (its filler folded in). `shift(ch)` = wall - the
+/// channel's own time (topmode.rs; 0 for a channel that follows the clock): its slots are shown at wall times.
+pub fn guide_json(snap: &Snapshot, r: &Rules, from: i64, until: i64, now: i64, shift: &dyn Fn(&ChannelDef) -> i64) -> Value {
     let chans: Vec<Value> = snap.channels.iter().map(|ch| {
-        let progs: Vec<Value> = crate::sched::slots(ch, r, from, until).iter().map(|s| {
+        let sh = shift(ch);
+        let progs: Vec<Value> = crate::sched::slots(ch, r, from - sh, until - sh).iter().map(|s| {
             let ep = &ch.shows[s.show].eps[s.ep];
             json!({
                 "id": format!("{}:{}", channel_id(ch.number), s.start), "name": prog_name(ep), "episode": prog_episode(ep),
-                "start": s.start, "end": s.end, "overview": ep.overview.chars().take(400).collect::<String>(),
+                "start": s.start + sh, "end": s.end + sh, "overview": ep.overview.chars().take(400).collect::<String>(),
             })
         }).collect();
         json!({"id": channel_id(ch.number), "number": ch.number.to_string(), "name": ch.name, "programs": progs})
@@ -239,9 +241,9 @@ pub fn guide_json(snap: &Snapshot, r: &Rules, from: i64, until: i64, now: i64) -
 }
 
 /// Same shape as the /home `channels` list (local.rs `slim` of a TvChannel).
-pub fn home_channels(snap: &Snapshot, r: &Rules, now: i64) -> Value {
+pub fn home_channels(snap: &Snapshot, r: &Rules, now: i64, shift: &dyn Fn(&ChannelDef) -> i64) -> Value {
     Value::Array(snap.channels.iter().map(|ch| {
-        let ep = crate::sched::now(ch, r, now).map(|(s, _)| &ch.shows[s.show].eps[s.ep]);
+        let ep = crate::sched::now(ch, r, now - shift(ch)).map(|(s, _)| &ch.shows[s.show].eps[s.ep]);
         let id = channel_id(ch.number);
         json!({
             "id": id, "name": ch.name, "type": "TvChannel", "year": null, "series": null, "season": null, "episode": null,
@@ -626,7 +628,7 @@ mod tests {
     #[test]
     fn guide_json_shape() {
         let now = EPOCH + 60;
-        let g = guide_json(&snap(), &rules(), now, now + 3 * 3600, now);
+        let g = guide_json(&snap(), &rules(), now, now + 3 * 3600, now, &|_| 0);
         assert_eq!(g["now"], now);
         let ch = g["channels"].as_array().unwrap();
         assert_eq!(ch.len(), 2);
@@ -653,7 +655,7 @@ mod tests {
 
     #[test]
     fn home_channels_shape() {
-        let h = home_channels(&snap(), &rules(), EPOCH + 1900);
+        let h = home_channels(&snap(), &rules(), EPOCH + 1900, &|_| 0);
         let a = h.as_array().unwrap();
         assert_eq!(a.len(), 2);
         assert_eq!(a[1]["id"], "ch:10");

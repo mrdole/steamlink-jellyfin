@@ -216,10 +216,16 @@ fn rejoin_step(prev: Option<(f64, u32)>, key: f64, played: f64) -> (Option<f64>,
 }
 
 /// The channel's entries from `t`, its filler from the stick's clips or the server's pools.
-fn chan_entries(clips: &[(chan::PoolKind, Option<u32>, Clip)], l: &Lineup, ch: &ChannelDef, t: i64, n: usize) -> Vec<Entry> {
+/// `t` is the channel's own time; `shift` (wall - channel time, topmode.rs) keeps the cards' clock times true.
+fn chan_entries(clips: &[(chan::PoolKind, Option<u32>, Clip)], l: &Lineup, ch: &ChannelDef, t: i64, n: usize, shift: f64) -> Vec<Entry> {
     let (com, bum) = pick_pools(clips, &l.snap.pools, ch.number);
     let bs = l.rules.break_secs;
-    entries(ch, &l.rules, &|s| slot_filler(ch.number, s, &com, &bum, bs), t, n, l.utc_off)
+    entries(ch, &l.rules, &|s| slot_filler(ch.number, s, &com, &bum, bs), t, n, l.utc_off + shift.round() as i64)
+}
+
+/// Wall - channel time for channel `ch` now (0 unless it starts from the top).
+fn chan_shift(l: &Lineup, ch: &ChannelDef) -> f64 {
+    crate::topmode::shift(ch.number, ch, &l.rules, now_f())
 }
 
 fn server_id(n: &Next) -> Option<&str> {
@@ -482,6 +488,19 @@ impl Player {
     /// Fetch-ahead list (and lookups ahead): the next items of the channel playing (or, idle, the next item of the
     /// last one watched).
     fn chan_jobs(&mut self) -> Vec<Job> {
+        let jobs = self.chan_jobs_wanted();
+        // a job that left the list (fetched, not wanted any more, or nothing fetched now): end its encode on the
+        // server, which otherwise keeps the whole transcoded file in its transcodes folder
+        for (name, j) in &self.ch.last_jobs {
+            if !jobs.iter().any(|k| &k.name == name) {
+                self.end_encode_bg(j.session.clone());
+            }
+        }
+        self.ch.last_jobs = jobs.iter().map(|j| (j.name.clone(), j.clone())).collect();
+        jobs
+    }
+
+    fn chan_jobs_wanted(&mut self) -> Vec<Job> {
         let (number, playing) = match &self.ch.play {
             Some(cp) => (cp.number, true),
             None if self.now.is_none() => match self.ch.last {
@@ -491,8 +510,9 @@ impl Player {
             None => return Vec::new(), // a film or episode plays: leave it the bandwidth
         };
         let Some((l, i)) = self.lineup_channel(number) else { return Vec::new() };
-        let now = now_f();
-        let es = chan_entries(&self.ch.clips, &l, &l.snap.channels[i], now as i64, 8);
+        let sh = chan_shift(&l, &l.snap.channels[i]);
+        let now = now_f() - sh;
+        let es = chan_entries(&self.ch.clips, &l, &l.snap.channels[i], now as i64, 8, sh);
         if playing {
             self.chan_lookup(&es); // well before feed() needs them
         }
@@ -517,11 +537,17 @@ impl Player {
                 }
                 continue; // asked; next round
             };
+            // the same job keeps its URL and play session from round to round (a fresh session each round
+            // would leave the server one encode per round that nobody ends)
+            if let Some(j) = self.ch.last_jobs.get(&job_name(&id)) {
+                jobs.push(j.clone());
+                continue;
+            }
             let tr = Tracks { audio: info.audio, ..Default::default() };
-            let url = self.stream_url(&id, info.copy, &tr, &session_id(), 0, None);
-            jobs.push(Job { name: job_name(&id), url, byte_rate_cap: rate_cap(info.bitrate, self.cfg.fetch_rate) });
+            let session = session_id();
+            let url = self.stream_url(&id, info.copy, &tr, &session, 0, None);
+            jobs.push(Job { name: job_name(&id), url, byte_rate_cap: rate_cap(info.bitrate, self.cfg.fetch_rate), session });
         }
-        self.ch.last_jobs = jobs.iter().map(|j| (j.name.clone(), j.clone())).collect();
         jobs
     }
 
@@ -555,6 +581,10 @@ impl Player {
         self.ch.last = Some(number);
         self.ch.last_end = None;
         self.ch.rejoins = None;
+        let sh = crate::topmode::tune(number, &l.snap.channels[i], &l.rules, now_f());
+        if crate::topmode::is_top(number) {
+            log(&format!("channel {number}: from the top, {:.0} s behind the clock", sh));
+        }
         let name = format!("{number} {}", l.snap.channels[i].name);
         self.shared.channel(&channel_id(number));
         self.shared.playing(true, false, &name);
@@ -577,8 +607,9 @@ impl Player {
         let name = format!("{number} {}", ch.name);
         self.ch.run += 1;
         let run = self.ch.run;
-        let now = now_f();
-        let es = chan_entries(&self.ch.clips, &l, ch, now as i64, 10);
+        let sh = chan_shift(&l, ch);
+        let now = now_f() - sh;
+        let es = chan_entries(&self.ch.clips, &l, ch, now as i64, 10, sh);
         let mut feed = Feed::new(run);
         let plan = feed.plan_first(&es, now + delay, skip_until, &|n| server_id(n).is_some_and(|id| self.chan_cached(id).is_some()));
         self.chan_lookup(&es);
@@ -662,6 +693,9 @@ impl Player {
         }
         self.ch.want_at = Instant::now() - WANT_EVERY; // its fetch jobs cancelled on the next tick
         self.ch.last_end = Some(now_f());
+        if let Some((l, i)) = self.lineup_channel(cp.number) {
+            crate::topmode::leave(cp.number, &l.snap.channels[i], &l.rules, now_f());
+        }
         log(&format!("channel {}: stopped", cp.name));
     }
 
@@ -705,7 +739,8 @@ impl Player {
 
     /// Called from tick() while a channel plays: player lines, item 1's `url`, exits, rejoins, feeding.
     pub fn chan_tick(&mut self) {
-        let now = now_f();
+        let sh = self.ch.play.as_ref().and_then(|cp| self.lineup_channel(cp.number)).map(|(l, i)| chan_shift(&l, &l.snap.channels[i])).unwrap_or(0.0);
+        let now = now_f() - sh;
         let mut ended_sessions = Vec::new();
         let mut banner = false;
         let mut rejoin: Option<f64> = None;
@@ -812,14 +847,14 @@ impl Player {
             self.shared.ended("");
             return self.stop(true);
         };
-        let es = chan_entries(&self.ch.clips, &l, &l.snap.channels[i], from, 6);
+        let es = chan_entries(&self.ch.clips, &l, &l.snap.channels[i], from, 6, sh);
         self.chan_lookup(&es);
         // a lookup still out for one of the next items: wait for it rather than drop that item
         if es.iter().take(3).filter_map(|e| server_id(&e.next)).any(|id| self.ch.pending(id)) {
             return;
         }
         let Some(mut cp) = self.ch.play.take() else { return };
-        let lines = cp.feed.feed(&es, now, l.utc_off, &mut |n| self.chan_resolve(n));
+        let lines = cp.feed.feed(&es, now, l.utc_off + sh.round() as i64, &mut |n| self.chan_resolve(n));
         self.ch.play = Some(cp);
         for line in lines {
             log(&format!("channel: {}", line.split(" http").next().unwrap_or(&line)));
@@ -842,8 +877,9 @@ impl Player {
             self.shared.ended("");
             return self.stop(true);
         };
+        let jumped = skip_until > 0.0 && crate::topmode::jump_to(cp.number, skip_until, now_f() + delay);
         log(&format!("channel {}: player exited (code {code}), starting it again{}", cp.name,
-            if skip_until > 0.0 { " after the item that cannot be opened" } else { "" }));
+            if jumped { " with the next item (from the top)" } else if skip_until > 0.0 { " after the item that cannot be opened" } else { "" }));
         self.chan_restart(skip_until, delay, exits, fail_key);
     }
 }
