@@ -7,11 +7,10 @@ moves those lines into the new version's section.
 
 ## [Unreleased]
 
-- Channels: fetch-ahead keeps one server play session per item and ends it when the item leaves the list, so the server no longer keeps a full transcoded copy of every fetched episode.
-
-- Channels can start from the top (`channel_start: "top"`, or per channel `channel_starts`): tuning in starts the episode, the channel keeps its place while you are away, and an episode the server cannot play is skipped at once.
+## [0.1.0-alpha.7] - 2026-11-29
 
 ### Added
+- Channels can start from the top (`channel_start: "top"`, or per channel `channel_starts`): tuning in starts the episode, the channel keeps its place while you are away, and an episode the server cannot play is skipped at once.
 - TV channels built on the box (release 1a): Jellyfin collections, or the user's own playlists, named
   `Channel <N> <name>` become channels in the TV guide and on the home screen. Shows rotate marathon-style, episodes
   in order, specials left out; the schedule comes from the clock, so a channel joins mid-episode and boxes agree.
@@ -23,6 +22,9 @@ moves those lines into the new version's section.
   `sljf-play --probe FILE`; sljfd serves cached items to the player on `/cache`.
 - Not in this release: breaks inside episodes, loudness matching, subtitles on channels, a server-Date clock
   fallback, skipping the re-encode.
+
+### Fixed
+- Channels: fetch-ahead keeps one server play session per item and ends it when the item leaves the list, so the server no longer keeps a full transcoded copy of every fetched episode.
 
 ## [0.1.0-alpha.6] - 2026-11-21
 
@@ -95,7 +97,8 @@ First public release. Early alpha: tested on one Steam Link against one Jellyfin
 - One release version (`VERSION`) used by the daemon, player, tools and Jellyfin device info; `scripts/check.sh`,
   `scripts/bump-version`, `scripts/release.sh`, CI.
 
-[Unreleased]: https://github.com/mrdole/steamlink-jellyfin/compare/v0.1.0-alpha.6...HEAD
+[Unreleased]: https://github.com/mrdole/steamlink-jellyfin/compare/v0.1.0-alpha.7...HEAD
+[0.1.0-alpha.7]: https://github.com/mrdole/steamlink-jellyfin/releases/tag/v0.1.0-alpha.7
 [0.1.0-alpha.6]: https://github.com/mrdole/steamlink-jellyfin/releases/tag/v0.1.0-alpha.6
 [0.1.0-alpha.5]: https://github.com/mrdole/steamlink-jellyfin/releases/tag/v0.1.0-alpha.5
 [0.1.0-alpha.4]: https://github.com/mrdole/steamlink-jellyfin/releases/tag/v0.1.0-alpha.4
